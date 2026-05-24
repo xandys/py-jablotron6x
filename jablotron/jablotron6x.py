@@ -83,20 +83,6 @@ class Jablotron6x(object):
 
     """
 
-    _con = None
-
-    # callbacks
-    _on_key_press = None
-    _on_mode_change = None
-    _on_led_change = None
-    _on_display_change = None
-
-    # alarm status
-    leds = 0x00
-    mode = None
-    display = None
-
-
     def __init__(self, device):
         """
         Instantiates the class
@@ -107,6 +93,15 @@ class Jablotron6x(object):
         self._device = device
         self._read_buffer = []
         self._callbacks = []
+
+        self._on_key_press = None
+        self._on_mode_change = None
+        self._on_led_change = None
+        self._on_display_change = None
+
+        self.leds = 0x00
+        self.mode = None
+        self.display = None
 
         self._con = serial.Serial(
             baudrate=9600,
@@ -179,7 +174,7 @@ class Jablotron6x(object):
           raise ValueError("Invalid Keys: %s" % keys)
         return self
 
-    def register_callback(self, callback, mask=[]):
+    def register_callback(self, callback, mask=None):
         """
         Register callback for received event.
 
@@ -198,7 +193,7 @@ class Jablotron6x(object):
         :return: self
         """
 
-        c = _callback(function=callback, mask=mask)
+        c = _callback(function=callback, mask=mask if mask is not None else [])
         self._callbacks.append(c)
         return self
 
@@ -298,6 +293,10 @@ class Jablotron6x(object):
     # status update
 
     def _handle_status_update(self, buf):
+        if len(buf) < 4:
+            logging.warning("Status frame too short (%d bytes)" % len(buf))
+            return EVENT_NOT_CONSUMED
+
         if buf[1] != self.mode:
           self.mode = buf[1]
           try:
@@ -306,11 +305,8 @@ class Jablotron6x(object):
             logging.error("MODE_MAP does not contain value for 0x%02x" % self.mode)
             text = "Mode 0x%02x" % self.mode
 
-          try:
+          if self.on_mode_change is not None:
             self.on_mode_change(text)
-          except TypeError:
-            # no mode callback defined
-            pass
 
         if buf[2] != self.leds:
           args={}
@@ -321,11 +317,8 @@ class Jablotron6x(object):
                args[name]=bool(new)
 
           self.leds = buf[2]
-          try:
+          if self.on_led_change is not None:
             self.on_led_change(**args)
-          except TypeError:
-            # no mode callback defined
-            pass
 
         if buf[3] != self.display:
           self.display = buf[3]
@@ -336,12 +329,8 @@ class Jablotron6x(object):
             logging.error("DISPLAY_MAP does not contain value for 0x%02x" % self.display)
             text = "0x%02x" % self.display
 
-          try:
+          if self.on_display_change is not None:
             self.on_display_change(text)
-          except TypeError:
-            # no mode callback defined
-            pass
-
 
         return EVENT_NOT_CONSUMED
 
@@ -410,15 +399,17 @@ def consume_event(buf):
     """ callback for deleting event. """
     return EVENT_CONSUMED
 
-def remove_duplicities(buf):
-    """ callback for discarding duplicate events. """
-    checksum = buf[len(buf)-2]
-    if remove_duplicities.last == checksum:
-        return EVENT_CONSUMED
-    remove_duplicities.last = checksum
-    return EVENT_NOT_CONSUMED
+class RemoveDuplicities:
+    """Callback for discarding duplicate events. Create one instance per Jablotron6x."""
+    def __init__(self):
+        self._last = 0
 
-remove_duplicities.last = 0;
+    def __call__(self, buf):
+        checksum = buf[len(buf)-2]
+        if self._last == checksum:
+            return EVENT_CONSUMED
+        self._last = checksum
+        return EVENT_NOT_CONSUMED
 
 
 if __name__ == "__main__":
@@ -427,6 +418,6 @@ if __name__ == "__main__":
     with Jablotron6x("/dev/ttyUSB0") as j:
         #j.register_callback([], print_all).send_keys('NNN').loop_forever()
         #j.register_callback(consume_event, mask=[0xe0])
-        j.register_callback(remove_duplicities, mask=[0xe0])
-    j.register_callback(print_buffer)
-    j.loop_forever()
+        j.register_callback(RemoveDuplicities(), mask=[0xe0])
+        j.register_callback(print_buffer)
+        j.loop_forever()

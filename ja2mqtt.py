@@ -5,7 +5,7 @@ import logging
 import paho.mqtt.client as mqtt
 from time import sleep
 from jablotron import Jablotron6x
-from jablotron.jablotron6x import remove_duplicities
+from jablotron.jablotron6x import RemoveDuplicities
 
 
 # translates modes from jablotron to modes
@@ -71,7 +71,7 @@ class Jablotron2mqtt(object):
 
 	def _setup_jablotron(self, port):
 		self.alarm = Jablotron6x(port)
-		self.alarm.register_callback(remove_duplicities, mask=[0xe0])
+		self.alarm.register_callback(RemoveDuplicities(), mask=[0xe0])
 		self.alarm.register_callback(self.on_alarm_message)
 
 		self.alarm.on_key_press = self.on_alarm_key
@@ -114,10 +114,11 @@ class Jablotron2mqtt(object):
 		self._msg_handlers[topic](client, msg.payload)
 
 	def on_mqtt_key_press(self, client, msg):
-		logging.debug("Pressing keys: "+msg)
+		payload = msg.decode() if isinstance(msg, bytes) else msg
+		logging.debug("Pressing keys: " + payload)
 		try:
-			self.alarm.send_keys(msg)
-		except ValueError, e:
+			self.alarm.send_keys(payload)
+		except ValueError as e:
 			self.publish("key", "Error: invalid key")
 
 	def on_alarm_message(self, buf):
@@ -151,10 +152,10 @@ class Jablotron2mqtt(object):
 
 		time_disconnected=0
 
-		while True :
+		while True:
 			self.mqttc.loop(timeout=0.1)
+			self.alarm.loop()
 			if self.mqtt_connected:
-				self.alarm.loop()
 				time_disconnected=0
 			else:
 				if time_disconnected > self.reconnect_timeout:

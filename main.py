@@ -18,7 +18,7 @@ if __name__ == "__main__":
         help="Serial port where the JA-80T is connected.")
     parser.add_argument('--host', '-H', default="localhost",
         help="Mqtt host to connect to (default: localhost)")
-    parser.add_argument('--mqtt-port', '-P', default="1883",
+    parser.add_argument('--mqtt-port', '-P', default=1883, type=int,
         help="Mqtt port to connect to (default: 1883)")
     parser.add_argument('--topic', '-t', default="alarm",
         help="Mqtt topic where to publish messages (default: alarm)") 
@@ -39,6 +39,6 @@ if __name__ == "__main__":
                             mqtt_port=args.mqtt_port,
                             mqtt_topic=args.topic) as j2m:
             j2m.loop_forever()
-    except socket.error, e:
+    except socket.error as e:
         print("Failed to connect to mqtt host: " +args.host + " - " + str(e), file=sys.stderr)
 
