@@ -2,6 +2,7 @@
 
 import sys
 import logging
+import collections
 import paho.mqtt.client as mqtt
 from time import sleep
 from jablotron import Jablotron6x
@@ -40,6 +41,7 @@ class Jablotron2mqtt(object):
 		     mqtt_host="127.0.0.1", mqtt_port=1883,
 		     mqtt_topic="alarm"):
 
+		self._event_buffer = collections.deque(maxlen=1000)
 		self._setup_mqtt(mqtt_host, mqtt_port, mqtt_topic)
 		self._setup_jablotron(jablotron_port)
 
@@ -83,16 +85,26 @@ class Jablotron2mqtt(object):
 
 	def publish(self, topic, msg, retain=False):
 		if not self.mqtt_connected:
+			self._event_buffer.append((topic, msg, retain))
 			return False
 
 		info = self.mqttc.publish("{0}/{1}".format(self.topic, topic), msg, retain=retain)
 		return info.rc == mqtt.MQTT_ERR_SUCCESS
+
+	def _flush_buffer(self):
+		count = len(self._event_buffer)
+		if count:
+			logging.info("Flushing %d buffered events", count)
+		while self._event_buffer:
+			topic, msg, retain = self._event_buffer.popleft()
+			self.mqttc.publish("{0}/{1}".format(self.topic, topic), msg, retain=retain)
 
 	def on_mqtt_connect(self, client, userdata, flags, rc):
 		for topic in self._mqtt_topics:
 			logging.debug("Subscribed: " + topic)
 			client.subscribe(topic)
 		self.mqtt_connected=True
+		self._flush_buffer()
 		self.publish("online", 1, retain=True)
 		ip=client.socket().getsockname()[0]
 		self.publish("ip", ip, retain=True)
